@@ -1,0 +1,63 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: qx-seg06b-config, namespace: deviceshifu}
+data:
+  driverProperties: '{}'
+  instructions: '{}'
+  telemetries: '{}'
+---
+apiVersion: shifu.edgenesis.io/v1alpha1
+kind: EdgeDevice
+metadata: {name: qx-seg06b, namespace: devices}
+spec:
+  address: '1'
+  protocol: ModbusRTU
+---
+apiVersion: v1
+kind: Service
+metadata: {name: qx-seg06b, namespace: deviceshifu}
+spec:
+  selector: {app: qx-seg06b}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: qx-seg06b, namespace: deviceshifu}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: qx-seg06b}}
+  template:
+    metadata: {labels: {app: qx-seg06b}}
+    spec:
+      serviceAccountName: edgedevice-sa
+      securityContext: {supplementalGroups: [46]}
+      containers:
+      - name: deviceshifu
+        securityContext: {privileged: true}
+        image: registry.test.shifu.dev/shifuagent/deviceshifu-device-a1e52e9c-d9e7-4c5f-b9ae-e5dc8e5400ac@sha256:1a521b2714e2317ab93aa5b9314645b25a7da8326fdd5951241337830645bd25
+        ports: [{containerPort: 8080}]
+        readinessProbe:
+          httpGet: {path: /ready, port: 8080}
+          periodSeconds: 10
+          timeoutSeconds: 5
+        env:
+        - {name: EDGEDEVICE_NAME, value: qx-seg06b}
+        - {name: EDGEDEVICE_NAMESPACE, value: devices}
+        - {name: SHIFU_API_GROUP, value: shifu.edgenesis.io}
+        - {name: SHIFU_API_VERSION, value: v1alpha1}
+        - {name: SHIFU_API_PLURAL, value: edgedevices}
+        - {name: DEVICE_ID, value: 'a1e52e9c-d9e7-4c5f-b9ae-e5dc8e5400ac'}
+        - name: MQTT_BROKER_ADDRESS
+          valueFrom: {secretKeyRef: {name: shifu-mqtt, key: MQTT_BROKER_ADDRESS, optional: true}}
+        - name: MQTT_USERNAME
+          valueFrom: {secretKeyRef: {name: shifu-mqtt, key: MQTT_USERNAME, optional: true}}
+        - name: MQTT_PASSWORD
+          valueFrom: {secretKeyRef: {name: shifu-mqtt, key: MQTT_PASSWORD, optional: true}}
+        volumeMounts:
+        - {name: config, mountPath: /etc/edgedevice/config, readOnly: true}
+        - {name: dev, mountPath: /dev}
+      volumes:
+      - name: config
+        configMap: {name: qx-seg06b-config}
+      - name: dev
+        hostPath: {path: /dev, type: Directory}
