@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: hygrometer-config, namespace: deviceshifu}
+data:
+  driverProperties: |
+    driverSku: SN-3008-WS-N01
+    driverImage: hygrometer
+    driverExecution: python
+  instructions: |
+    instructions: {}
+  telemetries: |
+    telemetries: {}
+---
+apiVersion: shifu.edgenesis.io/v1alpha1
+kind: EdgeDevice
+metadata: {name: hygrometer, namespace: devices}
+spec:
+  sku: SN-3008-WS-N01
+  connection: Serial
+  address: /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A9ANHQBQ-if00-port0
+  protocol: ModbusRTU
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: deviceshifu-hygrometer, namespace: deviceshifu}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: deviceshifu-hygrometer}}
+  template:
+    metadata: {labels: {app: deviceshifu-hygrometer}}
+    spec:
+      serviceAccountName: edgedevice-sa
+      containers:
+        - name: deviceshifu
+          image: registry.test.shifu.dev/shifuagent/deviceshifu-device-0fb9d9a2-1aae-4f18-8bc5-ec79e5f558ec@sha256:4dc285e49a6d39ef8ce7195eb340b43487068b92e827e2d2f5d90bb2c8a8a7dd
+          ports: [{containerPort: 8080}]
+          securityContext: {privileged: true}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8080}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          env:
+            - {name: EDGEDEVICE_NAME, value: hygrometer}
+            - {name: EDGEDEVICE_NAMESPACE, value: devices}
+            - {name: SHIFU_API_GROUP, value: shifu.edgenesis.io}
+            - {name: SHIFU_API_VERSION, value: v1alpha1}
+            - {name: SHIFU_API_PLURAL, value: edgedevices}
+            - name: MQTT_BROKER_ADDRESS
+              valueFrom:
+                secretKeyRef: {name: shifu-mqtt, key: MQTT_BROKER_ADDRESS, optional: true}
+            - name: MQTT_USERNAME
+              valueFrom:
+                secretKeyRef: {name: shifu-mqtt, key: MQTT_USERNAME, optional: true}
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: shifu-mqtt, key: MQTT_PASSWORD, optional: true}
+          volumeMounts:
+            - {name: config, mountPath: /etc/edgedevice/config, readOnly: true}
+            - {name: dev, mountPath: /dev}
+      volumes:
+        - name: config
+          configMap: {name: hygrometer-config}
+        - name: dev
+          hostPath: {path: /dev, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: deviceshifu-hygrometer, namespace: deviceshifu}
+spec:
+  selector: {app: deviceshifu-hygrometer}
+  ports: [{port: 80, targetPort: 8080}]
