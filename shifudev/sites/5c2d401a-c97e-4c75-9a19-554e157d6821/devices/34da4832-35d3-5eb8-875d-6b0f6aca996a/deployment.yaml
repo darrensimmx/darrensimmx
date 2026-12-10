@@ -1,0 +1,93 @@
+apiVersion: shifu.edgenesis.io/v1alpha1
+kind: EdgeDevice
+metadata:
+  name: qixin-qx-seg06b
+  namespace: devices
+spec:
+  sku: QX-SEG06B
+  connection: Serial
+  address: /dev/serial/by-id/usb-FTDI_FT231X_USB_UART_DU0EN0WH-if00-port0
+  protocol: ModbusRTU
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qixin-qx-seg06b-config
+  namespace: deviceshifu
+data:
+  driverProperties: |
+    driverName: qixin-qx-seg06b
+    driverVersion: 0.1.0
+  instructions: |
+    instructions: {}
+  telemetries: |
+    telemetries: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qixin-qx-seg06b
+  namespace: deviceshifu
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qixin-qx-seg06b
+  template:
+    metadata:
+      labels:
+        app: qixin-qx-seg06b
+    spec:
+      serviceAccountName: edgedevice-sa
+      securityContext:
+        supplementalGroups: [46]
+      containers:
+        - name: deviceshifu
+          image: registry.test.shifu.dev/shifuagent/deviceshifu-device-657100b7-0597-431c-8606-59f75dc714e8@sha256:d1040aba41adfa4f684188ac5bb12e64e218504a929075d11e20a417ef0951b2
+          securityContext:
+            privileged: true
+          ports:
+            - containerPort: 8080
+          env:
+            - name: EDGEDEVICE_NAME
+              value: qixin-qx-seg06b
+            - name: EDGEDEVICE_NAMESPACE
+              value: devices
+            - name: SHIFU_API_GROUP
+              value: shifu.edgenesis.io
+            - name: SHIFU_API_VERSION
+              value: v1alpha1
+            - name: SHIFU_API_PLURAL
+              value: edgedevices
+            - name: MQTT_BROKER_ADDRESS
+              valueFrom:
+                secretKeyRef: {name: shifu-mqtt, key: MQTT_BROKER_ADDRESS, optional: true}
+            - name: MQTT_USERNAME
+              valueFrom:
+                secretKeyRef: {name: shifu-mqtt, key: MQTT_USERNAME, optional: true}
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: shifu-mqtt, key: MQTT_PASSWORD, optional: true}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8080}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: config, mountPath: /etc/edgedevice/config, readOnly: true}
+            - {name: dev, mountPath: /dev}
+      volumes:
+        - name: config
+          configMap: {name: qixin-qx-seg06b-config}
+        - name: dev
+          hostPath: {path: /dev, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qixin-qx-seg06b
+  namespace: deviceshifu
+spec:
+  selector: {app: qixin-qx-seg06b}
+  ports:
+    - {port: 8080, targetPort: 8080}
